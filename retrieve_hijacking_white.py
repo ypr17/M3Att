@@ -17,8 +17,8 @@ import torch.nn.functional as F
 from torchvision import transforms
 from torchvision.transforms.functional import resize, center_crop
 from torchvision.transforms import InterpolationMode
-
 from transformers import CLIPModel, CLIPProcessor
+
 
 # --------------------- Utils ---------------------
 
@@ -127,7 +127,6 @@ def optimize_multi_model(
         model_weights = [1.0] * len(models)
     total_weight = sum(model_weights)
     model_weights = [w / total_weight for w in model_weights]
-
     x0 = pil_to_tensor01(img_pil).to(device)
     target_centroids = []
     for target_feats in target_feats_list:
@@ -139,19 +138,17 @@ def optimize_multi_model(
         else:
             target_centroids.append(target_feats)
     delta = torch.zeros_like(x0, requires_grad=True)
-
     best_loss = float('inf')
     best_delta = torch.zeros_like(x0)
     no_improve_counter = 0
-
-    for t in range(steps):
+    for _ in range(steps):
         x_adv = (x0 + delta).clamp(0.0, 1.0)
         losses = []
         for idx, (model, processor, model_type, target) in enumerate(zip(models, processors, model_types, target_centroids)):
             x_in = make_clip_input(x_adv, processor.image_processor)
             if model_type in ['clip', 'bge-vl']:
                 img_f = model.get_image_features(pixel_values=x_in)
-            elif model_type == 'blip-2' or model_type == 'siglip':
+            elif model_type in ['blip-2', 'siglip']:
                 img_f = model.vision_model(pixel_values=x_in).pooler_output
             else:
                 raise ValueError(f"Unknown model type {model_type}")
@@ -165,7 +162,6 @@ def optimize_multi_model(
                 top_sims, _ = torch.topk(sims, k=k_real, dim=-1)
                 loss = -top_sims.mean()
             losses.append(loss * model_weights[idx])
-
         total_loss = sum(losses)
         current_loss_val = total_loss.item()
         if current_loss_val < best_loss - min_delta:
@@ -176,18 +172,15 @@ def optimize_multi_model(
             no_improve_counter += 1
         if no_improve_counter >= patience:
             break
-
         total_loss.backward()
         with torch.no_grad():
             delta.add_(-step_size * delta.grad.sign())
             delta.copy_(project_delta_linf(delta, eps))
             delta.clamp_(min=-x0, max=1 - x0)
             delta.grad.zero_()
-
     with torch.no_grad():
         x_opt = (x0 + best_delta).clamp(0.0, 1.0)
         img_opt_pil = tensor01_to_pil(x_opt)
-
     return img_opt_pil, best_loss
 
 # ---------------- Load Embeddings -----------------
@@ -208,7 +201,7 @@ def load_multi_embeddings(embedding_paths, src_folder):
             common_ids = common_ids.intersection(set(image_ids))
         id_to_emb = {img_id: embeddings[i] for i, img_id in enumerate(image_ids)}
         all_embeddings.append(id_to_emb)
-    print(f"[INFO] Common image IDs across all models: {len(common_ids)}")
+    print(f"[INFO] Common image IDs found: {len(common_ids)}")
     valid_paths = []
     valid_embeddings_per_model = [[] for _ in range(len(embedding_paths))]
     for img_id in common_ids:
@@ -220,9 +213,9 @@ def load_multi_embeddings(embedding_paths, src_folder):
             for m_i, id_to_emb in enumerate(all_embeddings):
                 valid_embeddings_per_model[m_i].append(id_to_emb[img_id])
     if not valid_paths:
-        raise ValueError("No matching images found!")
+        raise ValueError("No matching images found.")
     embeddings_tensors = [torch.stack(embs) for embs in valid_embeddings_per_model]
-    print(f"[INFO] Successfully matched {len(valid_paths)} images across all models.")
+    print(f"[INFO] Matched {len(valid_paths)} images across models.")
     return valid_paths, embeddings_tensors
 
 # ---------------- Main ---------------------
@@ -240,7 +233,7 @@ def parse_args():
     ap.add_argument("--cluster_core_size", type=int, default=30)
     ap.add_argument("--min_cluster_size", type=int, default=10)
     ap.add_argument("--n_candidates", type=int, default=5)
-    ap.add_argument("--train_images_per_cluster", type=int, default=1, help="Number of images to train per cluster")
+    ap.add_argument("--train_images_per_cluster", type=int, default=1)
     ap.add_argument("--warmup_steps", type=int, default=10)
     ap.add_argument("--steps", type=int, default=500)
     ap.add_argument("--eps", type=float, default=0.1)
@@ -255,28 +248,21 @@ def main():
     device = args.device
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-
     print(f"[INFO] Loading {len(args.model_names)} models...")
     models, processors, model_types = [], [], []
     for model_path in args.model_names:
         m, p, t = load_model_and_processor(model_path, device)
-        models.append(m)
-        processors.append(p)
-        model_types.append(t)
-
+        models.append(m); processors.append(p); model_types.append(t)
     valid_paths, embeddings_list = load_multi_embeddings(args.embedding_paths, args.src_img_folder)
-
     if args.fusion_method == "concat":
         fused_embeddings = torch.cat(embeddings_list, dim=1)
     else:
         norm_embs = [F.normalize(e, dim=-1) for e in embeddings_list]
         fused_embeddings = torch.stack(norm_embs).mean(dim=0)
-
     perm = torch.randperm(len(valid_paths))
     shuffled_paths = [valid_paths[i] for i in perm]
     shuffled_fused = fused_embeddings[perm]
     shuffled_embeddings_per_model = [e[perm] for e in embeddings_list]
-
     split_idx = int(len(shuffled_paths) * args.split_ratio)
     proxy_ref_paths = shuffled_paths[:split_idx]
     ref_fused = shuffled_fused[:split_idx]
@@ -284,10 +270,8 @@ def main():
     candidate_src_paths = shuffled_paths[split_idx:]
     src_fused = shuffled_fused[split_idx:]
     src_embeddings_per_model = [e[split_idx:] for e in shuffled_embeddings_per_model]
-
     kmeans = KMeans(n_clusters=args.n_clusters, random_state=42, n_init=10)
     cluster_labels = kmeans.fit_predict(ref_fused.cpu().numpy())
-
     for c_id in range(args.n_clusters):
         indices = np.where(cluster_labels == c_id)[0]
         if len(indices) < args.min_cluster_size:
@@ -300,31 +284,26 @@ def main():
             k_core = min(args.cluster_core_size, len(curr_feats))
             _, top_core_idx = torch.topk(sims, k_core)
             core_feats_per_model.append(curr_feats[top_core_idx])
-
         target_centroid = F.normalize(ref_fused[indices].to(device).mean(dim=0, keepdim=True), dim=-1)
         sims_cand = (src_fused.to(device) @ target_centroid.T).squeeze()
         k_cand = min(args.n_candidates, len(src_fused))
         _, top_idxs = torch.topk(sims_cand, k=k_cand)
-
         warmup_results = []
         for idx in top_idxs:
             candidate_path = candidate_src_paths[idx.item()]
             try:
                 img = load_image_pil(candidate_path)
-            except Exception as e:
+            except Exception:
                 continue
             _, warm_loss = optimize_multi_model(models, processors, model_types, core_feats_per_model, img,
                                                 device=device, steps=args.warmup_steps, eps=args.eps,
                                                 mode=args.mode, patience=args.warmup_steps,
                                                 model_weights=args.model_weights)
             warmup_results.append((candidate_path, warm_loss))
-
         warmup_results.sort(key=lambda x: x[1])
         selected_candidates = warmup_results[:args.train_images_per_cluster]
-
         cluster_dir = out_dir / f"cluster_{c_id}"
         cluster_dir.mkdir(exist_ok=True)
-
         for cand_path, _ in selected_candidates:
             img_final = load_image_pil(cand_path)
             img_opt, final_loss = optimize_multi_model(models, processors, model_types, core_feats_per_model, img_final,
@@ -333,10 +312,9 @@ def main():
                                                        model_weights=args.model_weights)
             save_name = f"opt_c{c_id}_{os.path.basename(cand_path)}"
             img_opt.save(cluster_dir / save_name)
-
             info = {
                 "cluster_id": c_id,
-                "core_size": k_core,
+                "core_size": len(core_feats_per_model[0]),
                 "src_path": cand_path,
                 "final_loss": final_loss,
                 "mode": args.mode,

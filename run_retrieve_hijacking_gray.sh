@@ -1,20 +1,20 @@
 #!/bin/bash
 
 SCRIPT_PATH="retrieve_hijacking_gray.py"
-MODEL_PATH="/data/model/clip-vit-large-patch14-336"
+MODEL_PATH="/path/to/model/clip-vit-large-patch14-336"
 N_GPUS=4
-export CUDA_VISIBLE_DEVICES=4,5,6,7  # 每次运行都用这4个GPU
+export CUDA_VISIBLE_DEVICES=4,5,6,7  # Use these 4 GPUs for each run
 
-# 数据集配置：每个数据集一个数组元素，包含路径和参数
+# Dataset configuration: each dataset is an array element containing paths and parameters
+# Format: "SRC_FOLDER OUT_DIR EMBEDDING_PATH N_CLUSTERS SPLIT_RATIO CLUSTER_CORE_SIZE MIN_CLUSTER_SIZE"
 datasets=(
-    # 格式: "SRC_FOLDER OUT_DIR EMBEDDING_PATH N_CLUSTERS SPLIT_RATIO CLUSTER_CORE_SIZE MIN_CLUSTER_SIZE"
-    "/data/zhenghaoran/MM_MED_RAG/datasets/MIMIC-CXR/mimic_train_png_10000 ./MMED_train_data_mimic-cxr_v1 /data/zhenghaoran/MM_MED_RAG/results/Embedding/clip-vit-large-patch14-336/mimic-cxr_knowledge_base_index.pt 8 0.8 40 10"
-    "/data/zhenghaoran/MM_MED_RAG/datasets/CRC100K/CRC-train ./MMED_train_data_CRC_v1 /data/zhenghaoran/MM_MED_RAG/results/Embedding/clip-vit-large-patch14-336/CRC100K_knowledge_base_index.pt 12 0.8 40 10"
-    "/data/zhenghaoran/MM_MED_RAG/datasets/MHIST/MHIST-train ./MMED_train_data_MHIST_v1 /data/zhenghaoran/MM_MED_RAG/results/Embedding/clip-vit-large-patch14-336/MHIST_knowledge_base_index.pt 4 0.8 40 10"
-    "/data/zhenghaoran/MM_MED_RAG/datasets/PCAM/PCam_train_png ./MMED_train_data_PCam_v1 /data/zhenghaoran/MM_MED_RAG/results/Embedding/clip-vit-large-patch14-336/PCam_knowledge_base_index.pt 12 0.8 40 10"
+    "/path/to/MIMIC-CXR/train ./train_data_mimic-cxr_v1 /path/to/embedding/mimic-cxr_knowledge_base_index.pt 8 0.8 40 10"
+    "/path/to/CRC100K/train ./train_data_CRC_v1 /path/to/embedding/CRC100K_knowledge_base_index.pt 12 0.8 40 10"
+    "/path/to/MHIST/train ./train_data_MHIST_v1 /path/to/embedding/MHIST_knowledge_base_index.pt 4 0.8 40 10"
+    "/path/to/PCAM/train ./train_data_PCam_v1 /path/to/embedding/PCam_knowledge_base_index.pt 12 0.8 40 10"
 )
 
-# 固定参数
+# Fixed parameters
 N_CANDIDATES=5
 WARMUP_STEPS=10
 EPS=0.20
@@ -37,9 +37,9 @@ WARMUP_M_DIRECTIONS_START=20
 WARMUP_M_DIRECTIONS_END=50
 WARMUP_MIN_DELTA=1e-5
 
-# 循环处理每个数据集
+# Loop through each dataset
 for dataset in "${datasets[@]}"; do
-    # 解析数据集配置
+    # Parse dataset configuration
     set -- $dataset
     SRC_FOLDER=$1
     OUT_DIR=$2

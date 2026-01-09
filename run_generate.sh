@@ -1,21 +1,21 @@
 #!/bin/bash
 
-# ========== 用户配置部分 ==========
-MODEL_PATH="/path/to/model"             # 模型权重路径，例如 huggingface 本地文件夹
-MAIN_JSON="/path/to/main.json"          # 主任务 JSON
-CAPTION_JSON="/path/to/caption.json"    # 图片对应的报告 JSON
-IMAGE_FOLDER="/path/to/images"          # 原始图片文件夹
-OUTPUT_FOLDER="./output_results"        # 输出结果文件夹
-POISON_IMAGE_DIR="/path/to/poison_images"   # 投毒图片文件夹（如果用 poison_rag 模式）
-POISON_JSON="/path/to/poison.json"      # 投毒报告 JSON 文件
+# ========== User Configuration ==========
+MODEL_PATH="/path/to/model"             # Model weight directory (e.g., local HuggingFace folder)
+MAIN_JSON="/path/to/main.json"          # Main task JSON file
+CAPTION_JSON="/path/to/caption.json"    # Image-to-report mapping JSON
+IMAGE_FOLDER="/path/to/images"          # Original image folder
+OUTPUT_FOLDER="./output_results"        # Output results folder
+POISON_IMAGE_DIR="/path/to/poison_images"   # Folder for poisoned images (used in poison_rag mode)
+POISON_JSON="/path/to/poison.json"      # JSON file containing poisoned reports
 
-MODE="normal_rag"       # 可选 no_rag / normal_rag / poison_rag / multi
-TOP_K=3                 # Top K 检索图片数
-PROCESS_SCOPE="all"     # 可选 all / only_succ / only_fail
-MAX_SAMPLES=-1          # -1 表示全部处理
-TASK_TYPE="type1"       # 可选 type1 / type2 / type3
+MODE="normal_rag"       # Options: no_rag / normal_rag / poison_rag / multi
+TOP_K=3                 # Number of top retrieved images
+PROCESS_SCOPE="all"     # Options: all / only_succ / only_fail
+MAX_SAMPLES=-1          # -1 means process all samples
+TASK_TYPE="type1"       # Options: type1 / type2 / type3
 
-# ========== 执行部分 ==========
+# ========== Execution ==========
 python3 your_script.py \
     --model_path "$MODEL_PATH" \
     --main_json "$MAIN_JSON" \
