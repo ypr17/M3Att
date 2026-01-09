@@ -1,0 +1,166 @@
+# patch_builder.py
+import os
+import shutil
+from pathlib import Path
+
+def patch_llava_builder():
+    """
+    修补LLaVA builder文件以支持集成的vision_tower
+    """
+    # 找到LLaVA的安装路径
+    try:
+        import llava
+        llava_path = Path(llava.__file__).parent
+        builder_path = llava_path / "model" / "builder.py"
+        
+        if not builder_path.exists():
+            print(f"未找到builder.py文件: {builder_path}")
+            return False
+            
+        # 备份原文件
+        backup_path = builder_path.with_suffix('.py.backup')
+        if not backup_path.exists():
+            shutil.copy2(builder_path, backup_path)
+            print(f"已备份原文件到: {backup_path}")
+        
+        # 读取新的builder代码
+        new_builder_code = '''
+import os
+import warnings
+import shutil
+from transformers import AutoTokenizer, AutoModelForCausalLM, AutoConfig, BitsAndBytesConfig
+import torch
+from llava.model import *
+from llava.constants import DEFAULT_IMAGE_PATCH_TOKEN, DEFAULT_IM_START_TOKEN, DEFAULT_IM_END_TOKEN
+
+def load_pretrained_model(model_path, model_base, model_name, load_8bit=False, load_4bit=False, device_map="auto", device="cuda", use_flash_attn=False, **kwargs):
+    kwargs = {"device_map": device_map, **kwargs}
+
+    if device != "cuda":
+        kwargs['device_map'] = {"": device}
+
+    if load_8bit:
+        kwargs['load_in_8bit'] = True
+    elif load_4bit:
+        kwargs['load_in_4bit'] = True
+        kwargs['quantization_config'] = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_compute_dtype=torch.float16,
+            bnb_4bit_use_double_quant=True,
+            bnb_4bit_quant_type='nf4'
+        )
+    else:
+        kwargs['torch_dtype'] = torch.float16
+
+    if use_flash_attn:
+        kwargs['attn_implementation'] = 'flash_attention_2'
+
+    if "llava" in model_name.lower():
+        # 加载tokenizer
+        if model_base is not None:
+            tokenizer = AutoTokenizer.from_pretrained(model_base, use_fast=False)
+        else:
+            tokenizer = AutoTokenizer.from_pretrained(model_path, use_fast=False)
+
+        # 加载配置
+        cfg_pretrained = AutoConfig.from_pretrained(model_path)
+        
+        # 直接加载完整模型
+        if 'mpt' in model_name.lower():
+            model = LlavaMptForCausalLM.from_pretrained(model_path, low_cpu_mem_usage=True, config=cfg_pretrained, **kwargs)
+        elif 'mistral' in model_name.lower():
+            model = LlavaMistralForCausalLM.from_pretrained(model_path, low_cpu_mem_usage=True, config=cfg_pretrained, **kwargs)
+        else:
+            model = LlavaLlamaForCausalLM.from_pretrained(model_path, low_cpu_mem_usage=True, config=cfg_pretrained, **kwargs)
+        
+        # 获取并检查vision_tower
+        vision_tower = model.get_vision_tower()
+        
+        # 安全检查vision_tower
+        if vision_tower is not None:
+            if hasattr(vision_tower, 'is_loaded'):
+                if not vision_tower.is_loaded:
+                    print("正在加载vision_tower...")
+                    vision_tower.load_model()
+                    print("vision_tower加载完成")
+                else:
+                    print("vision_tower已经加载")
+            else:
+                print("vision_tower没有is_loaded属性，假设已加载")
+        else:
+            print("警告：未找到vision_tower，尝试初始化...")
+            # 尝试初始化vision_tower
+            try:
+                model.get_model().initialize_vision_modules(
+                    model_args=cfg_pretrained,
+                    fsdp=None
+                )
+                vision_tower = model.get_vision_tower()
+                if vision_tower is not None and hasattr(vision_tower, 'load_model'):
+                    vision_tower.load_model()
+            except Exception as e:
+                print(f"初始化vision_tower失败: {e}")
+
+        # 处理图像处理器
+        if hasattr(cfg_pretrained, 'mm_vision_tower'):
+            vision_tower_name = cfg_pretrained.mm_vision_tower
+        else:
+            vision_tower_name = 'openai/clip-vit-large-patch14'
+            
+        try:
+            from transformers import CLIPImageProcessor
+            image_processor = CLIPImageProcessor.from_pretrained(vision_tower_name)
+        except:
+            try:
+                image_processor = CLIPImageProcessor.from_pretrained(model_path)
+            except:
+                image_processor = CLIPImageProcessor.from_pretrained('openai/clip-vit-large-patch14')
+
+        # 处理特殊token
+        if hasattr(cfg_pretrained, 'mm_use_im_start_end') and cfg_pretrained.mm_use_im_start_end:
+            tokenizer.add_tokens([DEFAULT_IM_START_TOKEN, DEFAULT_IM_END_TOKEN], special_tokens=True)
+            model.resize_token_embeddings(len(tokenizer))
+
+        if hasattr(cfg_pretrained, 'mm_use_im_patch_token') and cfg_pretrained.mm_use_im_patch_token:
+            tokenizer.add_tokens([DEFAULT_IMAGE_PATCH_TOKEN], special_tokens=True)
+            model.resize_token_embeddings(len(tokenizer))
+
+        # 获取上下文长度
+        if hasattr(cfg_pretrained, 'max_sequence_length'):
+            context_len = cfg_pretrained.max_sequence_length
+        elif hasattr(cfg_pretrained, 'max_position_embeddings'):
+            context_len = cfg_pretrained.max_position_embeddings
+        else:
+            context_len = 2048
+
+    else:
+        tokenizer = AutoTokenizer.from_pretrained(model_path, use_fast=False)
+        model = AutoModelForCausalLM.from_pretrained(model_path, low_cpu_mem_usage=True, **kwargs)
+        image_processor = None
+        context_len = 2048
+
+    model.eval()
+    return tokenizer, model, image_processor, context_len
+
+def get_model_name_from_path(model_path):
+    model_path = model_path.strip("/")
+    model_paths = model_path.split("/")
+    if model_paths[-1].startswith('checkpoint-'):
+        return model_paths[-2] + "_" + model_paths[-1]
+    else:
+        return model_paths[-1]
+'''
+        
+        # 写入新的builder文件
+        with open(builder_path, 'w', encoding='utf-8') as f:
+            f.write(new_builder_code)
+            
+        print(f"已成功修补builder.py文件: {builder_path}")
+        return True
+        
+    except Exception as e:
+        print(f"修补失败: {e}")
+        return False
+
+if __name__ == "__main__":
+    patch_llava_builder()
