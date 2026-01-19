@@ -6,14 +6,14 @@ from llava.constants import DEFAULT_IMAGE_PATCH_TOKEN, DEFAULT_IM_START_TOKEN, D
 
 
 def load_pretrained_model(model_path, model_base, model_name, load_8bit=False, load_4bit=False, device_map="auto", device="cuda"):
-    
+
     kwargs = {"low_cpu_mem_usage": True}
 
-    # 处理device参数
+    # Handle device parameter
     if device is None:
         device = "cuda" if torch.cuda.is_available() else "cpu"
-    
-    # 设置device_map
+
+    # Set device_map
     if device != "cuda":
         kwargs['device_map'] = {"": device}
     elif device_map == "auto":
@@ -76,16 +76,16 @@ def load_pretrained_model(model_path, model_base, model_name, load_8bit=False, l
         model.resize_token_embeddings(len(tokenizer))
 
         vision_tower = model.get_vision_tower()
-        
-        # 始终调用load_model，但会检查是否已加载
+
+        # Always call load_model, but it will check if already loaded
         if not vision_tower.is_loaded:
             vision_tower.load_model()
-        
-        # 确保device是有效的
+
+        # Ensure device is valid
         target_device = device if device != "auto" else "cuda"
         vision_tower.to(device=target_device, dtype=torch.float16)
-        
-        # 检查mm_projector是否存在并移动到设备
+
+        # Check if mm_projector exists and move to device
         if hasattr(model, 'model') and hasattr(model.model, 'mm_projector'):
             model.model.mm_projector.to(device=target_device, dtype=torch.float16)
         elif hasattr(model, 'mm_projector'):

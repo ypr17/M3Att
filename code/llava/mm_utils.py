@@ -89,8 +89,8 @@ def process_images(images, image_processor, model_cfg):
 
 #     return images_tensor
 
-    
-#     # 标准化
+
+#     # Normalize
 #     mean = torch.tensor(image_processor.image_mean).view(1, 3, 1, 1).to(images_tensor.device)
 #     std = torch.tensor(image_processor.image_std).view(1, 3, 1, 1).to(images_tensor.device)
 #     images_tensor = (images_tensor - mean) / std
@@ -126,23 +126,23 @@ def tokenizer_image_token(prompt, tokenizer, image_token_index=IMAGE_TOKEN_INDEX
 #     else:
 #         return model_paths[-1]
 
-####snapshots路径
+#### Handle snapshots path
 def get_model_name_from_path(model_path):
     model_path = model_path.strip("/")
     model_paths = model_path.split("/")
-    
-    # 处理HuggingFace snapshots路径
+
+    # Handle HuggingFace snapshots path
     if "snapshots" in model_paths and len(model_paths) >= 2:
         snapshots_idx = model_paths.index("snapshots")
         if snapshots_idx > 0:
             model_name = model_paths[snapshots_idx - 1]
-            # 处理HuggingFace格式的模型名 (models--org--model-name)
+            # Handle HuggingFace format model name (models--org--model-name)
             if model_name.startswith("models--"):
-                # 去掉 "models--" 前缀，将 "--" 替换为 "/"
+                # Remove "models--" prefix and replace "--" with "/"
                 return model_name[8:].replace("--", "/")
             return model_name
-    
-    # 原有逻辑
+
+    # Original logic
     if model_paths[-1].startswith('checkpoint-'):
         return model_paths[-2] + "_" + model_paths[-1]
     else:

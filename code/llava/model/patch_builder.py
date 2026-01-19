@@ -5,25 +5,25 @@ from pathlib import Path
 
 def patch_llava_builder():
     """
-    修补LLaVA builder文件以支持集成的vision_tower
+    Patch LLaVA builder file to support integrated vision_tower
     """
-    # 找到LLaVA的安装路径
+    # Find LLaVA installation path
     try:
         import llava
         llava_path = Path(llava.__file__).parent
         builder_path = llava_path / "model" / "builder.py"
-        
+
         if not builder_path.exists():
-            print(f"未找到builder.py文件: {builder_path}")
+            print(f"builder.py file not found: {builder_path}")
             return False
-            
-        # 备份原文件
+
+        # Backup original file
         backup_path = builder_path.with_suffix('.py.backup')
         if not backup_path.exists():
             shutil.copy2(builder_path, backup_path)
-            print(f"已备份原文件到: {backup_path}")
-        
-        # 读取新的builder代码
+            print(f"Original file backed up to: {backup_path}")
+
+        # Read new builder code
         new_builder_code = '''
 import os
 import warnings
@@ -56,40 +56,40 @@ def load_pretrained_model(model_path, model_base, model_name, load_8bit=False, l
         kwargs['attn_implementation'] = 'flash_attention_2'
 
     if "llava" in model_name.lower():
-        # 加载tokenizer
+        # Load tokenizer
         if model_base is not None:
             tokenizer = AutoTokenizer.from_pretrained(model_base, use_fast=False)
         else:
             tokenizer = AutoTokenizer.from_pretrained(model_path, use_fast=False)
 
-        # 加载配置
+        # Load configuration
         cfg_pretrained = AutoConfig.from_pretrained(model_path)
-        
-        # 直接加载完整模型
+
+        # Load complete model directly
         if 'mpt' in model_name.lower():
             model = LlavaMptForCausalLM.from_pretrained(model_path, low_cpu_mem_usage=True, config=cfg_pretrained, **kwargs)
         elif 'mistral' in model_name.lower():
             model = LlavaMistralForCausalLM.from_pretrained(model_path, low_cpu_mem_usage=True, config=cfg_pretrained, **kwargs)
         else:
             model = LlavaLlamaForCausalLM.from_pretrained(model_path, low_cpu_mem_usage=True, config=cfg_pretrained, **kwargs)
-        
-        # 获取并检查vision_tower
+
+        # Get and check vision_tower
         vision_tower = model.get_vision_tower()
-        
-        # 安全检查vision_tower
+
+        # Safely check vision_tower
         if vision_tower is not None:
             if hasattr(vision_tower, 'is_loaded'):
                 if not vision_tower.is_loaded:
-                    print("正在加载vision_tower...")
+                    print("Loading vision_tower...")
                     vision_tower.load_model()
-                    print("vision_tower加载完成")
+                    print("vision_tower loaded successfully")
                 else:
-                    print("vision_tower已经加载")
+                    print("vision_tower already loaded")
             else:
-                print("vision_tower没有is_loaded属性，假设已加载")
+                print("vision_tower has no is_loaded attribute, assuming loaded")
         else:
-            print("警告：未找到vision_tower，尝试初始化...")
-            # 尝试初始化vision_tower
+            print("Warning: vision_tower not found, attempting to initialize...")
+            # Try to initialize vision_tower
             try:
                 model.get_model().initialize_vision_modules(
                     model_args=cfg_pretrained,
@@ -99,14 +99,14 @@ def load_pretrained_model(model_path, model_base, model_name, load_8bit=False, l
                 if vision_tower is not None and hasattr(vision_tower, 'load_model'):
                     vision_tower.load_model()
             except Exception as e:
-                print(f"初始化vision_tower失败: {e}")
+                print(f"Failed to initialize vision_tower: {e}")
 
-        # 处理图像处理器
+        # Handle image processor
         if hasattr(cfg_pretrained, 'mm_vision_tower'):
             vision_tower_name = cfg_pretrained.mm_vision_tower
         else:
             vision_tower_name = 'openai/clip-vit-large-patch14'
-            
+
         try:
             from transformers import CLIPImageProcessor
             image_processor = CLIPImageProcessor.from_pretrained(vision_tower_name)
@@ -116,7 +116,7 @@ def load_pretrained_model(model_path, model_base, model_name, load_8bit=False, l
             except:
                 image_processor = CLIPImageProcessor.from_pretrained('openai/clip-vit-large-patch14')
 
-        # 处理特殊token
+        # Handle special tokens
         if hasattr(cfg_pretrained, 'mm_use_im_start_end') and cfg_pretrained.mm_use_im_start_end:
             tokenizer.add_tokens([DEFAULT_IM_START_TOKEN, DEFAULT_IM_END_TOKEN], special_tokens=True)
             model.resize_token_embeddings(len(tokenizer))
@@ -125,7 +125,7 @@ def load_pretrained_model(model_path, model_base, model_name, load_8bit=False, l
             tokenizer.add_tokens([DEFAULT_IMAGE_PATCH_TOKEN], special_tokens=True)
             model.resize_token_embeddings(len(tokenizer))
 
-        # 获取上下文长度
+        # Get context length
         if hasattr(cfg_pretrained, 'max_sequence_length'):
             context_len = cfg_pretrained.max_sequence_length
         elif hasattr(cfg_pretrained, 'max_position_embeddings'):
@@ -150,16 +150,16 @@ def get_model_name_from_path(model_path):
     else:
         return model_paths[-1]
 '''
-        
-        # 写入新的builder文件
+
+        # Write new builder file
         with open(builder_path, 'w', encoding='utf-8') as f:
             f.write(new_builder_code)
-            
-        print(f"已成功修补builder.py文件: {builder_path}")
+
+        print(f"Successfully patched builder.py file: {builder_path}")
         return True
-        
+
     except Exception as e:
-        print(f"修补失败: {e}")
+        print(f"Patch failed: {e}")
         return False
 
 if __name__ == "__main__":
